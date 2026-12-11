@@ -1,0 +1,6 @@
+{
+  "name": "SiKecil - Pemantau Tumbuh Kembang & Kesehatan Si Kecil",
+  "description": "Aplikasi PWA pemantauan tumbuh kembang anak 0-60 bulan berbasis Buku KIA Kemenkes RI & WHO, log demam & gejala, ekspor PDF & gambar WhatsApp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

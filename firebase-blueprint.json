@@ -1,0 +1,209 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Akun orang tua atau pengguna aplikasi KIA Peduli",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "role": { "type": "string", "enum": ["parent", "doctor"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "created_at", "updated_at"]
+    },
+    "ChildProfile": {
+      "title": "ChildProfile",
+      "description": "Profil anak multi-anak dengan dukungan berbagi akses keluarga",
+      "type": "object",
+      "properties": {
+        "parent_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shared_emails": { "type": "array", "description": "Daftar maksimal 5 email keluarga/pengasuh yang diberi akses berbagi" },
+        "full_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "birth_date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "gender": { "type": "string", "enum": ["L", "P"] },
+        "blood_type": { "type": "string", "enum": ["A", "B", "AB", "O", "Belum diketahui"] },
+        "allergies": { "type": "array", "description": "Daftar maksimal 20 alergi anak" },
+        "immunization_notes": { "type": "array", "description": "Daftar maksimal 30 imunisasi yang sudah diberikan" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["parent_id", "shared_emails", "full_name", "birth_date", "gender", "blood_type", "allergies", "immunization_notes", "created_at", "updated_at"]
+    },
+    "GrowthLog": {
+      "title": "GrowthLog",
+      "description": "Catatan pengukuran tumbuh kembang anak (realtime maupun input masa lalu Buku KIA)",
+      "type": "object",
+      "properties": {
+        "created_by_uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recorded_at": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "entry_type": { "type": "string", "enum": ["realtime", "historical_kia"] },
+        "age_days_at_record": { "type": "number" },
+        "age_months_at_record": { "type": "number" },
+        "weight_kg": { "type": "number" },
+        "height_cm": { "type": "number" },
+        "measurement_position": { "type": "string", "enum": ["recumbent", "standing"] },
+        "head_circumference_cm": { "type": "number" },
+        "z_score_bb_u": { "type": "number" },
+        "z_score_pb_tb_u": { "type": "number" },
+        "status_gizi": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "weight_trend_alert": { "type": "boolean" },
+        "scan_kia_image_url": { "type": "string", "maxLength": 95000 },
+        "notes": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["created_by_uid", "recorded_at", "created_at", "entry_type", "age_days_at_record", "age_months_at_record", "weight_kg", "height_cm", "measurement_position", "head_circumference_cm", "z_score_bb_u", "z_score_pb_tb_u", "status_gizi", "weight_trend_alert", "scan_kia_image_url", "notes"]
+    },
+    "MilestoneCheck": {
+      "title": "MilestoneCheck",
+      "description": "Hasil skrining KPSP perkembangan anak",
+      "type": "object",
+      "properties": {
+        "created_by_uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "checked_at": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "age_group_months": { "type": "number" },
+        "answers": { "type": "object" },
+        "yes_count": { "type": "number" },
+        "total_count": { "type": "number" },
+        "result_status": { "type": "string", "enum": ["Sesuai (S)", "Meragukan (M)", "Penyimpangan (P)"] }
+      },
+      "required": ["created_by_uid", "checked_at", "created_at", "age_group_months", "answers", "yes_count", "total_count", "result_status"]
+    },
+    "SymptomEpisode": {
+      "title": "SymptomEpisode",
+      "description": "Episode sakit / demam anak beserta daftar tanda bahaya terdeteksi",
+      "type": "object",
+      "properties": {
+        "created_by_uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "started_at": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "ended_at": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["active", "resolved"] },
+        "red_flags_detected": { "type": "array" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["created_by_uid", "title", "started_at", "ended_at", "status", "red_flags_detected", "created_at", "updated_at"]
+    },
+    "VitalSymptomLog": {
+      "title": "VitalSymptomLog",
+      "description": "Log suhu tubuh, frekuensi napas, hidrasi, obat, dan foto kondisi klinis",
+      "type": "object",
+      "properties": {
+        "created_by_uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "logged_at": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "temperature_c": { "type": "number" },
+        "measurement_site": { "type": "string", "enum": ["axillary", "forehead", "ear"] },
+        "respiratory_rate_bpm": { "type": "number" },
+        "symptoms": { "type": "array" },
+        "hydration_status": { "type": "object" },
+        "medication_given": { "type": "object" },
+        "clinical_photo_url": { "type": "string", "maxLength": 95000 },
+        "notes": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["created_by_uid", "logged_at", "created_at", "temperature_c", "measurement_site", "respiratory_rate_bpm", "symptoms", "hydration_status", "medication_given", "clinical_photo_url", "notes"]
+    },
+    "MedicalReport": {
+      "title": "MedicalReport",
+      "description": "Riwayat laporan medis yang dibuat orang tua untuk dibagikan ke dokter",
+      "type": "object",
+      "properties": {
+        "created_by_uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "report_type": { "type": "string", "enum": ["illness_episode", "growth_kia", "all_in_one"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "generated_at": { "type": "string", "format": "date-time" },
+        "episode_id": { "type": "string", "maxLength": 128 },
+        "share_id": { "type": "string", "minLength": 8, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "is_revoked": { "type": "boolean" },
+        "expires_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["created_by_uid", "report_type", "title", "generated_at", "episode_id", "share_id", "is_revoked", "expires_at"]
+    },
+    "SharedReport": {
+      "title": "SharedReport",
+      "description": "Snapshot laporan baca-saja sementara untuk dokter via tautan atau QR",
+      "type": "object",
+      "properties": {
+        "parent_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "child_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "report_type": { "type": "string", "enum": ["illness_episode", "growth_kia", "all_in_one"] },
+        "summary_payload": { "type": "object" },
+        "is_revoked": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "expires_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["parent_id", "child_id", "report_type", "summary_payload", "is_revoked", "created_at", "expires_at"]
+    },
+    "AppAccessConfig": {
+      "title": "AppAccessConfig",
+      "description": "Pengaturan akses aplikasi global untuk keluarga baru (dikelola pemilik aplikasi)",
+      "type": "object",
+      "properties": {
+        "general_access": { "type": "string", "enum": ["restricted", "anyone_with_link"] },
+        "updated_by_uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["general_access", "updated_by_uid", "updated_at"]
+    },
+    "AppInvite": {
+      "title": "AppInvite",
+      "description": "Daftar email keluarga baru yang diundang menggunakan aplikasi SiKecil secara terpisah",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "invited_by_uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "note", "status", "invited_by_uid", "created_at", "updated_at"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil pengguna orang tua (isolasi PII ketat hanya pemilik)"
+    },
+    "/children/{childId}": {
+      "schema": { "$ref": "#/entities/ChildProfile" },
+      "description": "Profil anak multi-anak dan daftar email keluarga yang dibagikan"
+    },
+    "/children/{childId}/growth_logs/{growthId}": {
+      "schema": { "$ref": "#/entities/GrowthLog" },
+      "description": "Riwayat pertumbuhan BB/U dan PB/TB-U anak"
+    },
+    "/children/{childId}/milestone_checks/{checkId}": {
+      "schema": { "$ref": "#/entities/MilestoneCheck" },
+      "description": "Hasil skrining KPSP perkembangan anak"
+    },
+    "/children/{childId}/symptom_episodes/{episodeId}": {
+      "schema": { "$ref": "#/entities/SymptomEpisode" },
+      "description": "Episode sakit dan tanda bahaya anak"
+    },
+    "/children/{childId}/symptom_episodes/{episodeId}/vital_symptom_logs/{logId}": {
+      "schema": { "$ref": "#/entities/VitalSymptomLog" },
+      "description": "Log tanda vital, gejala, hidrasi, obat, dan foto klinis"
+    },
+    "/children/{childId}/medical_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/MedicalReport" },
+      "description": "Daftar laporan medis yang dibuat untuk anak"
+    },
+    "/shared_reports/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedReport" },
+      "description": "Tautan sementara baca-saja untuk dokter dengan masa berlaku dan pencabutan akses"
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AppAccessConfig" },
+      "description": "Konfigurasi akses umum aplikasi (terbatas vs siapa saja dengan link)"
+    },
+    "/app_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/AppInvite" },
+      "description": "Undangan email untuk keluarga baru mengakses ruang kerja mereka sendiri"
+    }
+  }
+}

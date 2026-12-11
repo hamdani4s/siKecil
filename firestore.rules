@@ -1,0 +1,552 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Helpers
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAppOwner() {
+      return isVerifiedUser()
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == 'hamdaniclan@gmail.com';
+    }
+
+    function emailToInviteId(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function hasAppCreationAccess() {
+      return isAppOwner()
+        || !exists(/databases/$(database)/documents/app_config/access)
+        || get(/databases/$(database)/documents/app_config/access).data.general_access == 'anyone_with_link'
+        || (
+          request.auth.token.email != null
+          && exists(/databases/$(database)/documents/app_invites/$(emailToInviteId(request.auth.token.email)))
+          && get(/databases/$(database)/documents/app_invites/$(emailToInviteId(request.auth.token.email))).data.status == 'active'
+        );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(s) {
+      return s is string && s.size() == 10 && s.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidDateTimeStr(s) {
+      return s is string && s.size() >= 10 && s.size() <= 32;
+    }
+
+    function childExists(childId) {
+      return exists(/databases/$(database)/documents/children/$(childId));
+    }
+
+    function childMatchesAccess(childData) {
+      return childData.parent_id == request.auth.uid
+        || (request.auth.token.email != null && request.auth.token.email in childData.shared_emails);
+    }
+
+    // Relational Master Gate for Child Access (Auth -> Exists -> Get)
+    function hasChildAccess(childId) {
+      return isVerifiedUser()
+        && childExists(childId)
+        && childMatchesAccess(get(/databases/$(database)/documents/children/$(childId)).data);
+    }
+
+    function isChildOwner(childId) {
+      return isVerifiedUser()
+        && childExists(childId)
+        && get(/databases/$(database)/documents/children/$(childId)).data.parent_id == request.auth.uid;
+    }
+
+    // =========================================================================
+    // Validation Blueprints
+    // =========================================================================
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'created_at', 'updated_at'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.role == 'parent'
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidChildProfile(data) {
+      return data.keys().hasAll([
+          'parent_id', 'shared_emails', 'full_name', 'birth_date', 'gender',
+          'blood_type', 'allergies', 'immunization_notes', 'created_at', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'parent_id', 'shared_emails', 'full_name', 'birth_date', 'gender',
+          'blood_type', 'allergies', 'immunization_notes', 'created_at', 'updated_at'
+        ])
+        && isValidId(data.parent_id)
+        && data.shared_emails is list && data.shared_emails.size() <= 5
+        && (data.shared_emails.size() == 0 || (data.shared_emails[0] is string && data.shared_emails[0].size() <= 200))
+        && data.full_name is string && data.full_name.size() >= 1 && data.full_name.size() <= 120
+        && isValidDateStr(data.birth_date)
+        && data.gender in ['L', 'P']
+        && data.blood_type in ['A', 'B', 'AB', 'O', 'Belum diketahui']
+        && data.allergies is list && data.allergies.size() <= 20
+        && (data.allergies.size() == 0 || (data.allergies[0] is string && data.allergies[0].size() <= 80))
+        && data.immunization_notes is list && data.immunization_notes.size() <= 30
+        && (data.immunization_notes.size() == 0 || (data.immunization_notes[0] is string && data.immunization_notes[0].size() <= 80))
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidGrowthLog(data) {
+      return data.keys().hasAll([
+          'created_by_uid', 'recorded_at', 'created_at', 'entry_type',
+          'age_days_at_record', 'age_months_at_record', 'weight_kg', 'height_cm',
+          'measurement_position', 'head_circumference_cm', 'z_score_bb_u',
+          'z_score_pb_tb_u', 'status_gizi', 'weight_trend_alert',
+          'scan_kia_image_url', 'notes'
+        ])
+        && data.keys().hasOnly([
+          'created_by_uid', 'recorded_at', 'created_at', 'entry_type',
+          'age_days_at_record', 'age_months_at_record', 'weight_kg', 'height_cm',
+          'measurement_position', 'head_circumference_cm', 'z_score_bb_u',
+          'z_score_pb_tb_u', 'status_gizi', 'weight_trend_alert',
+          'scan_kia_image_url', 'notes'
+        ])
+        && isValidId(data.created_by_uid)
+        && isValidDateStr(data.recorded_at)
+        && data.created_at is timestamp
+        && data.entry_type in ['realtime', 'historical_kia']
+        && data.age_days_at_record is number && data.age_days_at_record >= 0 && data.age_days_at_record <= 2000
+        && data.age_months_at_record is number && data.age_months_at_record >= 0 && data.age_months_at_record <= 65
+        && data.weight_kg is number && data.weight_kg > 0.3 && data.weight_kg <= 60
+        && data.height_cm is number && data.height_cm >= 25 && data.height_cm <= 150
+        && data.measurement_position in ['recumbent', 'standing']
+        && data.head_circumference_cm is number && data.head_circumference_cm >= 0 && data.head_circumference_cm <= 70
+        && data.z_score_bb_u is number && data.z_score_bb_u >= -10 && data.z_score_bb_u <= 10
+        && data.z_score_pb_tb_u is number && data.z_score_pb_tb_u >= -10 && data.z_score_pb_tb_u <= 10
+        && data.status_gizi is string && data.status_gizi.size() >= 1 && data.status_gizi.size() <= 100
+        && data.weight_trend_alert is bool
+        && data.scan_kia_image_url is string && data.scan_kia_image_url.size() <= 95000
+        && data.notes is string && data.notes.size() <= 500;
+    }
+
+    function isValidMilestoneCheck(data) {
+      return data.keys().hasAll([
+          'created_by_uid', 'checked_at', 'created_at', 'age_group_months',
+          'answers', 'yes_count', 'total_count', 'result_status'
+        ])
+        && data.keys().hasOnly([
+          'created_by_uid', 'checked_at', 'created_at', 'age_group_months',
+          'answers', 'yes_count', 'total_count', 'result_status'
+        ])
+        && isValidId(data.created_by_uid)
+        && isValidDateStr(data.checked_at)
+        && data.created_at is timestamp
+        && data.age_group_months is number && data.age_group_months >= 0 && data.age_group_months <= 72
+        && data.answers is map && data.answers.size() <= 25
+        && data.yes_count is number && data.yes_count >= 0 && data.yes_count <= 25
+        && data.total_count is number && data.total_count >= 1 && data.total_count <= 25
+        && data.result_status in ['Sesuai (S)', 'Meragukan (M)', 'Penyimpangan (P)'];
+    }
+
+    function isValidSymptomEpisode(data) {
+      return data.keys().hasAll([
+          'created_by_uid', 'title', 'started_at', 'ended_at', 'status',
+          'red_flags_detected', 'created_at', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'created_by_uid', 'title', 'started_at', 'ended_at', 'status',
+          'red_flags_detected', 'created_at', 'updated_at'
+        ])
+        && isValidId(data.created_by_uid)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isValidDateTimeStr(data.started_at)
+        && data.ended_at is string && data.ended_at.size() <= 32
+        && data.status in ['active', 'resolved']
+        && data.red_flags_detected is list && data.red_flags_detected.size() <= 10
+        && (data.red_flags_detected.size() == 0 || (data.red_flags_detected[0] is string && data.red_flags_detected[0].size() <= 120))
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidVitalSymptomLog(data) {
+      return data.keys().hasAll([
+          'created_by_uid', 'logged_at', 'created_at', 'temperature_c',
+          'measurement_site', 'respiratory_rate_bpm', 'symptoms',
+          'hydration_status', 'medication_given', 'clinical_photo_url', 'notes'
+        ])
+        && data.keys().hasOnly([
+          'created_by_uid', 'logged_at', 'created_at', 'temperature_c',
+          'measurement_site', 'respiratory_rate_bpm', 'symptoms',
+          'hydration_status', 'medication_given', 'clinical_photo_url', 'notes'
+        ])
+        && isValidId(data.created_by_uid)
+        && isValidDateTimeStr(data.logged_at)
+        && data.created_at is timestamp
+        && data.temperature_c is number && data.temperature_c >= 33 && data.temperature_c <= 43
+        && data.measurement_site in ['axillary', 'forehead', 'ear']
+        && data.respiratory_rate_bpm is number && data.respiratory_rate_bpm >= 0 && data.respiratory_rate_bpm <= 120
+        && data.symptoms is list && data.symptoms.size() <= 15
+        && (data.symptoms.size() == 0 || (data.symptoms[0] is string && data.symptoms[0].size() <= 80))
+        && data.hydration_status is map && data.hydration_status.size() <= 10
+        && data.medication_given is map && data.medication_given.size() <= 6
+        && data.clinical_photo_url is string && data.clinical_photo_url.size() <= 95000
+        && data.notes is string && data.notes.size() <= 500;
+    }
+
+    function isValidMedicalReport(data) {
+      return data.keys().hasAll([
+          'created_by_uid', 'report_type', 'title', 'generated_at',
+          'episode_id', 'share_id', 'is_revoked', 'expires_at'
+        ])
+        && data.keys().hasOnly([
+          'created_by_uid', 'report_type', 'title', 'generated_at',
+          'episode_id', 'share_id', 'is_revoked', 'expires_at'
+        ])
+        && isValidId(data.created_by_uid)
+        && data.report_type in ['illness_episode', 'growth_kia', 'all_in_one']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.generated_at is timestamp
+        && data.episode_id is string && data.episode_id.size() <= 128
+        && isValidId(data.share_id) && data.share_id.size() >= 8
+        && data.is_revoked is bool
+        && data.expires_at is timestamp;
+    }
+
+    function isValidSharedReport(data) {
+      return data.keys().hasAll([
+          'parent_id', 'child_id', 'report_type', 'summary_payload',
+          'is_revoked', 'created_at', 'expires_at'
+        ])
+        && data.keys().hasOnly([
+          'parent_id', 'child_id', 'report_type', 'summary_payload',
+          'is_revoked', 'created_at', 'expires_at'
+        ])
+        && isValidId(data.parent_id)
+        && isValidId(data.child_id)
+        && data.report_type in ['illness_episode', 'growth_kia', 'all_in_one']
+        && data.summary_payload is map && data.summary_payload.size() <= 20
+        && data.is_revoked is bool
+        && data.created_at is timestamp
+        && data.expires_at is timestamp;
+    }
+
+    function isValidAppAccessConfig(data) {
+      return data.keys().hasAll(['general_access', 'updated_by_uid', 'updated_at'])
+        && data.keys().hasOnly(['general_access', 'updated_by_uid', 'updated_at'])
+        && data.general_access in ['restricted', 'anyone_with_link']
+        && isValidId(data.updated_by_uid)
+        && data.updated_at is timestamp;
+    }
+
+    function isValidAppInvite(data) {
+      return data.keys().hasAll(['email', 'note', 'status', 'invited_by_uid', 'created_at', 'updated_at'])
+        && data.keys().hasOnly(['email', 'note', 'status', 'invited_by_uid', 'created_at', 'updated_at'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.note is string && data.note.size() <= 120
+        && data.status in ['active', 'revoked']
+        && isValidId(data.invited_by_uid)
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    // App Access Config (Owner-Managed Global Access Mode)
+    match /app_config/{configId} {
+      allow get: if isVerifiedUser()
+        && isValidId(configId)
+        && configId == 'access';
+      allow list: if false;
+      allow create: if isAppOwner()
+        && isValidId(configId)
+        && configId == 'access'
+        && isValidAppAccessConfig(incoming())
+        && incoming().updated_by_uid == request.auth.uid
+        && incoming().updated_at == request.time;
+      allow update: if isAppOwner()
+        && isValidId(configId)
+        && configId == 'access'
+        && isValidAppAccessConfig(incoming())
+        && incoming().updated_by_uid == request.auth.uid
+        && incoming().updated_at == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['general_access', 'updated_by_uid', 'updated_at']);
+      allow delete: if false;
+    }
+
+    // App Invites (New Family App Access Allowlist, Owner-Managed)
+    match /app_invites/{inviteId} {
+      allow get: if isVerifiedUser()
+        && isValidId(inviteId)
+        && resource != null
+        && (
+          isAppOwner()
+          || (request.auth.token.email != null && existing().email == request.auth.token.email.lower())
+        );
+      allow list: if isVerifiedUser()
+        && (
+          isAppOwner()
+          || (request.auth.token.email != null && existing().email == request.auth.token.email.lower())
+        );
+      allow create: if isAppOwner()
+        && isValidId(inviteId)
+        && isValidAppInvite(incoming())
+        && inviteId == emailToInviteId(incoming().email)
+        && incoming().invited_by_uid == request.auth.uid
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if isAppOwner()
+        && isValidId(inviteId)
+        && isValidAppInvite(incoming())
+        && incoming().email == existing().email
+        && incoming().invited_by_uid == existing().invited_by_uid
+        && incoming().created_at == existing().created_at
+        && incoming().updated_at == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'status', 'updated_at']);
+      allow delete: if isAppOwner() && isValidId(inviteId);
+    }
+
+    // Users (PII Isolated to Owner Only)
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().created_at == existing().created_at
+        && incoming().role == existing().role
+        && incoming().updated_at == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'updated_at']);
+      allow delete: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // Children (Multi-Child + Shared Caregiver Access)
+    match /children/{childId} {
+      allow get: if isVerifiedUser()
+        && isValidId(childId)
+        && resource != null
+        && (
+          existing().parent_id == request.auth.uid
+          || (request.auth.token.email != null && request.auth.token.email in existing().shared_emails)
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          existing().parent_id == request.auth.uid
+          || (request.auth.token.email != null && request.auth.token.email in existing().shared_emails)
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(childId)
+        && isValidChildProfile(incoming())
+        && incoming().parent_id == request.auth.uid
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time
+        && hasAppCreationAccess();
+
+      allow update: if isVerifiedUser()
+        && isValidId(childId)
+        && isValidChildProfile(incoming())
+        && incoming().parent_id == existing().parent_id
+        && incoming().created_at == existing().created_at
+        && incoming().updated_at == request.time
+        && (
+          (existing().parent_id == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'full_name', 'birth_date', 'gender', 'blood_type',
+              'allergies', 'immunization_notes', 'shared_emails', 'updated_at'
+            ]))
+          ||
+          (request.auth.token.email != null
+            && request.auth.token.email in existing().shared_emails
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'allergies', 'immunization_notes', 'updated_at'
+            ]))
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(childId)
+        && existing().parent_id == request.auth.uid;
+
+      // Growth Logs (Subcollection)
+      match /growth_logs/{growthId} {
+        allow get: if isValidId(childId) && isValidId(growthId) && hasChildAccess(childId);
+        allow list: if isValidId(childId) && hasChildAccess(childId);
+        allow create: if isVerifiedUser()
+          && isValidId(childId)
+          && isValidId(growthId)
+          && isValidGrowthLog(incoming())
+          && incoming().created_by_uid == request.auth.uid
+          && incoming().created_at == request.time
+          && hasChildAccess(childId);
+        allow update: if isVerifiedUser()
+          && isValidId(childId)
+          && isValidId(growthId)
+          && isValidGrowthLog(incoming())
+          && incoming().created_by_uid == existing().created_by_uid
+          && incoming().created_at == existing().created_at
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'recorded_at', 'entry_type', 'age_days_at_record', 'age_months_at_record',
+            'weight_kg', 'height_cm', 'measurement_position', 'head_circumference_cm',
+            'z_score_bb_u', 'z_score_pb_tb_u', 'status_gizi', 'weight_trend_alert', 'notes'
+          ])
+          && hasChildAccess(childId);
+        allow delete: if isValidId(childId) && isValidId(growthId) && hasChildAccess(childId);
+      }
+
+      // Milestone Checks KPSP (Subcollection)
+      match /milestone_checks/{checkId} {
+        allow get: if isValidId(childId) && isValidId(checkId) && hasChildAccess(childId);
+        allow list: if isValidId(childId) && hasChildAccess(childId);
+        allow create: if isVerifiedUser()
+          && isValidId(childId)
+          && isValidId(checkId)
+          && isValidMilestoneCheck(incoming())
+          && incoming().created_by_uid == request.auth.uid
+          && incoming().created_at == request.time
+          && hasChildAccess(childId);
+        allow update: if false;
+        allow delete: if isValidId(childId) && isValidId(checkId) && hasChildAccess(childId);
+      }
+
+      // Symptom Episodes (Subcollection)
+      match /symptom_episodes/{episodeId} {
+        allow get: if isValidId(childId) && isValidId(episodeId) && hasChildAccess(childId);
+        allow list: if isValidId(childId) && hasChildAccess(childId);
+        allow create: if isVerifiedUser()
+          && isValidId(childId)
+          && isValidId(episodeId)
+          && isValidSymptomEpisode(incoming())
+          && incoming().created_by_uid == request.auth.uid
+          && incoming().created_at == request.time
+          && incoming().updated_at == request.time
+          && hasChildAccess(childId);
+        allow update: if isVerifiedUser()
+          && isValidId(childId)
+          && isValidId(episodeId)
+          && isValidSymptomEpisode(incoming())
+          && incoming().created_by_uid == existing().created_by_uid
+          && incoming().created_at == existing().created_at
+          && incoming().updated_at == request.time
+          && existing().status == 'active'
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'ended_at', 'status', 'red_flags_detected', 'updated_at'
+          ])
+          && hasChildAccess(childId);
+        allow delete: if isValidId(childId) && isValidId(episodeId) && isChildOwner(childId);
+
+        // Vital & Symptom Logs (Nested Subcollection)
+        match /vital_symptom_logs/{logId} {
+          allow get: if isValidId(childId) && isValidId(episodeId) && isValidId(logId) && hasChildAccess(childId);
+          allow list: if isValidId(childId) && isValidId(episodeId) && hasChildAccess(childId);
+          allow create: if isVerifiedUser()
+            && isValidId(childId)
+            && isValidId(episodeId)
+            && isValidId(logId)
+            && isValidVitalSymptomLog(incoming())
+            && incoming().created_by_uid == request.auth.uid
+            && incoming().created_at == request.time
+            && exists(/databases/$(database)/documents/children/$(childId)/symptom_episodes/$(episodeId))
+            && hasChildAccess(childId);
+          allow update: if false;
+          allow delete: if isValidId(childId) && isValidId(episodeId) && isValidId(logId) && hasChildAccess(childId);
+        }
+      }
+
+      // Medical Reports History (Subcollection)
+      match /medical_reports/{reportId} {
+        allow get: if isValidId(childId) && isValidId(reportId) && hasChildAccess(childId);
+        allow list: if isValidId(childId) && hasChildAccess(childId);
+        allow create: if isVerifiedUser()
+          && isValidId(childId)
+          && isValidId(reportId)
+          && isValidMedicalReport(incoming())
+          && incoming().created_by_uid == request.auth.uid
+          && incoming().generated_at == request.time
+          && incoming().is_revoked == false
+          && hasChildAccess(childId);
+        allow update: if isVerifiedUser()
+          && isValidId(childId)
+          && isValidId(reportId)
+          && isValidMedicalReport(incoming())
+          && incoming().created_by_uid == existing().created_by_uid
+          && incoming().generated_at == existing().generated_at
+          && incoming().share_id == existing().share_id
+          && existing().is_revoked == false
+          && incoming().diff(existing()).affectedKeys().hasOnly(['is_revoked'])
+          && hasChildAccess(childId);
+        allow delete: if isValidId(childId) && isValidId(reportId) && isChildOwner(childId);
+      }
+    }
+
+    // Shared Reports (Read-Only Temporary Doctor Share Links)
+    match /shared_reports/{shareId} {
+      allow get: if isValidId(shareId)
+        && resource != null
+        && existing().is_revoked == false
+        && existing().expires_at is timestamp
+        && existing().expires_at > request.time;
+
+      allow list: if isVerifiedUser()
+        && existing().parent_id == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(shareId)
+        && shareId.size() >= 8
+        && isValidSharedReport(incoming())
+        && incoming().parent_id == request.auth.uid
+        && incoming().is_revoked == false
+        && incoming().created_at == request.time
+        && incoming().expires_at > request.time
+        && hasChildAccess(incoming().child_id);
+
+      allow update: if isVerifiedUser()
+        && isValidId(shareId)
+        && isValidSharedReport(incoming())
+        && existing().parent_id == request.auth.uid
+        && incoming().parent_id == existing().parent_id
+        && incoming().child_id == existing().child_id
+        && incoming().created_at == existing().created_at
+        && existing().is_revoked == false
+        && incoming().is_revoked == true
+        && incoming().diff(existing()).affectedKeys().hasOnly(['is_revoked']);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(shareId)
+        && existing().parent_id == request.auth.uid;
+    }
+  }
+}
